@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Commitune: hear your GitHub year</title>
+  <meta name="description" content="Turns your GitHub contribution graph into music.">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0d1117">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 4'%3E%3Crect width='4' height='4' fill='%230d1117'/%3E%3Crect x='0' y='2' width='1' height='1' fill='%230e4429'/%3E%3Crect x='1' y='1' width='1' height='1' fill='%23006d32'/%3E%3Crect x='2' y='0' width='1' height='1' fill='%2339d353'/%3E%3Crect x='3' y='2' width='1' height='1' fill='%2326a641'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Commitune</h1>
+      <p class="lede">Hear your GitHub year</p>
+    </header>
+
+    <form id="search" class="search" autocomplete="off" novalidate>
+      <label class="visually-hidden" for="user">GitHub username</label>
+      <input id="user" name="user" type="text" inputmode="text" spellcheck="false"
+             autocapitalize="off" maxlength="39" placeholder="github username" required>
+      <button type="submit" id="go">Play</button>
+    </form>
+
+    <p id="message" class="message" role="status" aria-live="polite"></p>
+
+    <section class="board" aria-label="Contribution sequencer">
+      <p id="caption" class="caption"></p>
+      <div id="grid" class="grid-host"></div>
+    </section>
+
+    <div class="controls" aria-label="Playback">
+      <button type="button" id="toggle" class="primary" aria-pressed="false" disabled>Play</button>
+      <button type="button" id="loop" aria-pressed="true">Loop</button>
+      <label class="tempo">
+        <span>Tempo</span>
+        <input id="bpm" type="range" min="80" max="160" step="1" value="120">
+        <output id="bpm-out" for="bpm">120</output>
+      </label>
+      <fieldset class="sound">
+        <legend class="visually-hidden">Sound</legend>
+        <label><input type="radio" name="sound" value="keys" checked><span>Keys</span></label>
+        <label><input type="radio" name="sound" value="chip"><span>Chip</span></label>
+        <label><input type="radio" name="sound" value="bells"><span>Bells</span></label>
+      </fieldset>
+      <button type="button" id="copy" disabled>Copy link</button>
+    </div>
+
+    <section class="examples" aria-labelledby="examples-title">
+      <h2 id="examples-title">Try</h2>
+      <div id="examples" class="example-list"></div>
+    </section>
+  </main>
+
+  <footer>
+    <a href="https://github.com/">Source on GitHub</a>
+    <span aria-hidden="true">·</span>
+    <span>Data: <a href="https://github.com/grubersjoe/github-contributions-api">github-contributions-api</a></span>
+  </footer>
+</body>
+</html>
