@@ -1,8 +1,11 @@
 // Interface wiring.
 
-import { loadUser, loadExample, isValidUsername, EXAMPLES, DataError } from './data.js';
+import { loadUser, loadExample, preloadExamples, isValidUsername, EXAMPLES, DataError } from './data.js';
 import { createGrid } from './grid.js';
-import { Engine } from './audio.js';
+import { Engine, SOUNDS } from './audio.js';
+
+const BPM_MIN = 80;
+const BPM_MAX = 160;
 
 const $ = (id) => document.getElementById(id);
 const els = {
@@ -11,7 +14,20 @@ const els = {
   message: $('message'),
   caption: $('caption'),
   examples: $('examples'),
+  examplesBox: document.querySelector('.examples'),
   toggle: $('toggle'),
+  loop: $('loop'),
+  bpm: $('bpm'),
+  bpmOut: $('bpm-out'),
+  copy: $('copy'),
+};
+
+const MESSAGES = {
+  invalid: 'Usernames use letters, digits and single hyphens, up to 39 characters.',
+  'not-found': 'No such user',
+  unavailable: 'The contributions service is not answering right now. The examples below still play.',
+  quiet: 'A quiet year. Try one of these',
+  noAudio: 'This browser cannot play Web Audio.',
 };
 
 const engine = new Engine();
@@ -24,22 +40,27 @@ const grid = createGrid($('grid'), {
     grid.flashCell(row, col, engine.stepDur * 1000);
   },
   onCue(col) {
-    if (!current) return;
+    if (!isPlayable()) return;
     if (engine.playing) engine.seek(col);
     else play(col);
   },
 });
 
-function setMessage(text) {
-  els.message.textContent = text;
+function setMessage(key) {
+  els.message.textContent = key ? MESSAGES[key] : '';
+  els.examplesBox.classList.toggle('hint', key === 'quiet' || key === 'unavailable');
+}
+
+function isPlayable() {
+  return !!current && current.weeks.some((w) => w.some((c) => c && c.level > 0));
 }
 
 /* Playback */
 
 function play(fromCol = 0) {
-  if (!current) return;
+  if (!isPlayable()) return;
   if (!engine.start(current.weeks, fromCol)) {
-    setMessage('This browser cannot play Web Audio.');
+    setMessage('noAudio');
     return;
   }
   setPlayingUI(true);
@@ -49,6 +70,11 @@ function stop() {
   engine.stop();
   grid.setPlaying(-1);
   setPlayingUI(false);
+}
+
+function toggle() {
+  if (engine.playing) stop();
+  else play(0);
 }
 
 function setPlayingUI(on) {
@@ -70,9 +96,83 @@ function frame() {
 }
 requestAnimationFrame(frame);
 
-els.toggle.addEventListener('click', () => {
-  if (engine.playing) stop();
-  else play(0);
+els.toggle.addEventListener('click', toggle);
+
+els.loop.addEventListener('click', () => {
+  engine.loop = !engine.loop;
+  els.loop.setAttribute('aria-pressed', String(engine.loop));
+});
+
+function setBpm(value) {
+  const bpm = Math.round(Math.min(BPM_MAX, Math.max(BPM_MIN, Number(value) || 120)));
+  engine.bpm = bpm;
+  els.bpm.value = String(bpm);
+  els.bpmOut.textContent = String(bpm);
+}
+els.bpm.addEventListener('input', () => setBpm(els.bpm.value));
+
+function setSound(sound) {
+  if (!SOUNDS.includes(sound)) return;
+  engine.sound = sound;
+  const radio = document.querySelector(`input[name="sound"][value="${sound}"]`);
+  if (radio) radio.checked = true;
+}
+document.querySelectorAll('input[name="sound"]').forEach((r) =>
+  r.addEventListener('change', () => r.checked && setSound(r.value)),
+);
+
+document.addEventListener('keydown', (e) => {
+  if (e.code !== 'Space' && e.key !== ' ') return;
+  if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
+  const t = e.target;
+  if (t.closest && t.closest('input, textarea, select, button, [contenteditable="true"]')) return;
+  if (!isPlayable()) return;
+  e.preventDefault();
+  toggle();
+});
+
+/* Share link */
+
+function shareUrl() {
+  const url = new URL(location.href);
+  url.search = '';
+  url.hash = '';
+  url.searchParams.set('user', current.user);
+  url.searchParams.set('bpm', String(engine.bpm));
+  url.searchParams.set('sound', engine.sound);
+  return url.toString();
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.append(ta);
+    ta.select();
+    let ok = false;
+    try {
+      ok = document.execCommand('copy');
+    } catch {
+      ok = false;
+    }
+    ta.remove();
+    return ok;
+  }
+}
+
+let copyTimer = 0;
+els.copy.addEventListener('click', async () => {
+  if (!current) return;
+  const ok = await copyText(shareUrl());
+  els.copy.textContent = ok ? 'Copied' : 'Copy failed';
+  clearTimeout(copyTimer);
+  copyTimer = setTimeout(() => (els.copy.textContent = 'Copy link'), 1600);
 });
 
 /* Loading */
@@ -82,7 +182,8 @@ async function show(name, loader, autoplay) {
   stop();
   current = null;
   els.toggle.disabled = true;
-  setMessage('');
+  els.copy.disabled = true;
+  setMessage(null);
   els.caption.textContent = '';
   grid.renderSkeleton(true);
   try {
@@ -93,25 +194,49 @@ async function show(name, loader, autoplay) {
     const strong = document.createElement('strong');
     strong.textContent = data.user;
     els.caption.replaceChildren(strong, ` · ${data.total.toLocaleString('en-US')} contributions in the last year`);
+    els.copy.disabled = false;
+    if (!isPlayable()) {
+      setMessage('quiet');
+      return;
+    }
     els.toggle.disabled = false;
     if (autoplay) play(0);
   } catch (err) {
     if (id !== requestId) return;
     grid.renderSkeleton(false);
-    const code = err instanceof DataError ? err.code : 'unavailable';
-    setMessage(code === 'not-found' ? 'No such user' : 'Could not reach the contributions service.');
+    setMessage(err instanceof DataError ? err.code : 'unavailable');
   }
+}
+
+/** Live data, falling back to the bundled copy for example profiles. */
+async function loadLive(name) {
+  try {
+    return await loadUser(name);
+  } catch (err) {
+    const example = EXAMPLES.find((x) => x.toLowerCase() === name.toLowerCase());
+    if (example && err instanceof DataError && err.code === 'unavailable') return loadExample(example);
+    throw err;
+  }
+}
+
+function cleanName(value) {
+  return value.trim().replace(/^@/, '');
 }
 
 els.form.addEventListener('submit', (e) => {
   e.preventDefault();
-  const name = els.input.value.trim().replace(/^@/, '');
+  const name = cleanName(els.input.value);
   if (!isValidUsername(name)) {
-    setMessage('Usernames use letters, digits and single hyphens, up to 39 characters.');
+    stop();
+    setMessage('invalid');
     return;
   }
   engine.ensure(); // unlock audio inside the gesture, before the network wait
-  show(name, loadUser, true);
+  if (current && current.user.toLowerCase() === name.toLowerCase()) {
+    play(0);
+    return;
+  }
+  show(name, loadLive, true);
 });
 
 for (const name of EXAMPLES) {
@@ -126,4 +251,20 @@ for (const name of EXAMPLES) {
   els.examples.append(b);
 }
 
-grid.renderSkeleton(false);
+preloadExamples();
+
+/* Start from the URL: load the grid, wait for Play. */
+
+const params = new URLSearchParams(location.search);
+if (params.has('bpm')) setBpm(params.get('bpm'));
+else setBpm(els.bpm.value);
+setSound(params.get('sound') || document.querySelector('input[name="sound"]:checked').value);
+
+const linked = cleanName(params.get('user') || '');
+if (linked && isValidUsername(linked)) {
+  els.input.value = linked;
+  show(linked, loadLive, false);
+} else {
+  grid.renderSkeleton(false);
+  if (linked) setMessage('invalid');
+}

@@ -77,10 +77,21 @@ export async function loadUser(name) {
   return shape(name, json);
 }
 
+const examples = new Map();
+
 /** Load a bundled example so the demo works without the service. */
 export async function loadExample(name) {
-  const json = await fetchJson(new URL(`../data/${name}.json`, import.meta.url));
-  return shape(name, json);
+  if (!examples.has(name)) {
+    const p = fetchJson(new URL(`../data/${name}.json`, import.meta.url));
+    examples.set(name, p);
+    p.catch(() => examples.delete(name)); // retry later instead of caching a failure
+  }
+  return shape(name, await examples.get(name));
+}
+
+/** Fetch the bundled examples up front so they keep working if the network drops. */
+export function preloadExamples() {
+  for (const name of EXAMPLES) loadExample(name).catch(() => {});
 }
 
 function parseUTC(dateStr) {
